@@ -1387,11 +1387,27 @@ function animateHuman(h, st, dt){
   const s = Math.sin(h.phase);
   let hipsY = 0.95, hipsX = 0, shL = 0, shR = 0, elL = -0.15, elR = -0.15, hpL = 0, hpR = 0, knL = 0.05, knR = 0.05, spineY = 0, handR = 0.1, shLz = -0.08, shRz = 0.08;
   const breathe = Math.sin(performance.now() * 0.002) * 0.012;
+  let swimDirect = false, headY;
   if(st.swimming){
-    hipsY = 0.95; hipsX = 1.3; const sp = h.phase * 0.9 + performance.now()*0.003;
-    shL = -(sp % (Math.PI*2)); shR = -((sp + Math.PI) % (Math.PI*2)); elL = elR = -0.2;
-    hpL = Math.sin(sp*3)*0.3; hpR = -hpL; knL = knR = 0.2;
-    P.lSh.rotation.x = shL; P.rSh.rotation.x = shR;
+    const now = performance.now()*0.001;
+    if(st.speed > 0.6){ // front crawl: lying flat, arms windmilling over the top and pulling under, body rolling, a fast flutter kick, turning to breathe
+      swimDirect = true; const T = Math.PI*2, sp = h.phase*0.75, aR = ((sp % T) + T) % T, aL = ((sp + Math.PI) % T + T) % T;
+      hipsY = 0.95 + Math.sin(sp*2)*0.02; hipsX = 1.38;
+      shR = aR; shL = aL; // 0 → π: recovery over the top; π → 2π: catch and pull under the body
+      elR = aR < Math.PI ? -0.35 - 1.1*Math.sin(aR) : -0.25 - 0.35*Math.sin(aR - Math.PI); elL = aL < Math.PI ? -0.35 - 1.1*Math.sin(aL) : -0.25 - 0.35*Math.sin(aL - Math.PI); // high elbow out of the water, gentle bend on the pull
+      shRz = 0.12 + 0.3*Math.max(0, Math.sin(aR)); shLz = -0.12 - 0.3*Math.max(0, Math.sin(aL));
+      handR = aR < Math.PI ? 0.3 : -0.2;
+      spineY = Math.sin(sp)*0.42; // the whole body rolls toward the pulling arm
+      const breath = Math.floor(sp/T) % 2 === 0 && aR < Math.PI; headY = breath ? Math.sin(aR)*1.0 : -spineY*0.6; // every other stroke, turn to breathe
+      const kick = now*10; hpL = Math.sin(kick)*0.32; hpR = -hpL; knL = 0.2 + 0.25*Math.max(0, Math.sin(kick + 0.8)); knR = 0.2 + 0.25*Math.max(0, -Math.sin(kick + 0.8));
+      P.lSh.rotation.x = shL; P.rSh.rotation.x = shR;
+    } else { // treading water: upright, hands sculling side to side, legs cycling slowly, bobbing
+      const t = now*2.6; hipsY = 0.95 + Math.sin(now*2.2)*0.04; hipsX = 0.18;
+      shLz = -1.05 + Math.sin(t)*0.12; shRz = 1.05 - Math.sin(t)*0.12; shL = -0.25 + Math.sin(t)*0.35; shR = -0.25 - Math.sin(t)*0.35;
+      elL = -0.45 - 0.2*Math.sin(t + 1); elR = -0.45 + 0.2*Math.sin(t + 1); handR = Math.sin(t)*0.5;
+      hpL = -0.55 + Math.sin(now*3.1)*0.45; hpR = -0.55 + Math.sin(now*3.1 + Math.PI)*0.45; knL = 0.85 + Math.cos(now*3.1)*0.5; knR = 0.85 + Math.cos(now*3.1 + Math.PI)*0.5;
+      headY = Math.sin(now*0.5)*0.25; // looking around a little
+    }
   } else if(!st.grounded){
     shL = -0.5; shR = -0.5; elL = elR = -0.6; hpL = -0.6; hpR = 0.15; knL = 0.9; knR = 0.35; shLz = -0.35; shRz = 0.35;
   } else {
@@ -1430,7 +1446,7 @@ function animateHuman(h, st, dt){
   approach(P.hips.position, 'y', hipsY, k);
   P.hips.userData.bx = (P.hips.userData.bx || 0) + (hipsX - (P.hips.userData.bx || 0)) * k;
   P.hips.rotation.x = P.hips.userData.bx + (st.flip >= 0 ? (st.flipDir || -1) * easeOut(st.flip) * Math.PI * 2 : 0); // -1 backflip, +1 front flip
-  if(!st.swimming || st.swing >= 0){ approach(P.lSh.rotation, 'x', shL, st.swing >= 0 ? 0.5 : k); approach(P.rSh.rotation, 'x', shR, st.swing >= 0 ? 0.5 : k); }
+  if(!swimDirect || st.swing >= 0){ approach(P.lSh.rotation, 'x', shL, st.swing >= 0 ? 0.5 : k); approach(P.rSh.rotation, 'x', shR, st.swing >= 0 ? 0.5 : k); }
   approach(P.lSh.rotation, 'z', shLz, k); approach(P.rSh.rotation, 'z', shRz, k);
   approach(P.lEl.rotation, 'x', elL, k); approach(P.rEl.rotation, 'x', elR, k);
   approach(P.rHand.rotation, 'x', handR, k);
@@ -1439,6 +1455,7 @@ function animateHuman(h, st, dt){
   approach(P.spine.rotation, 'y', spineY, k); approach(P.spine.rotation, 'x', spineX, k);
   P.spine.scale.set(1 + breathe, 1 + breathe*0.5, 1 + breathe);
   if(st.lookYaw !== undefined) approach(P.head.rotation, 'y', st.lookYaw, k*0.5);
+  else if(headY !== undefined){ approach(P.head.rotation, 'y', headY, k*0.6); h.swimHead = true; } else if(h.swimHead){ approach(P.head.rotation, 'y', 0, k); if(Math.abs(P.head.rotation.y) < 0.01) h.swimHead = false; }
 }
 
 // ---------------------------------------------------------------- player
@@ -3712,7 +3729,7 @@ const CAMP = { fire: { x: -2.7, z: -2.3 }, tent: { x: -4.9, z: -4.6 }, board: { 
     for(let i=0;i<30;i++){ g.strokeStyle = `rgba(0,0,0,${R(0.03, 0.07)})`; g.lineWidth = R(2, 6); g.beginPath(); const x = R(0, 512), y = R(0, 400); g.moveTo(x, y); g.quadraticCurveTo(x + R(-40, 40), y + R(20, 60), x + R(-30, 30), y + R(60, 120)); g.stroke(); } // wrinkles
     for(let i=0;i<8;i++){ g.fillStyle = 'rgba(150,130,90,0.12)'; g.beginPath(); g.ellipse(R(0, 512), R(0, 512), R(10, 40), R(6, 20), R(0, 3), 0, 7); g.fill(); } // weather stains
     pixNoise(g, 512, 6); return c; })();
-  const canvasM = new THREE.MeshStandardMaterial({ map: tex(canvasC, 1), bumpMap: tex(canvasC, 1), bumpScale: 1.2, roughness: 0.95, side: THREE.DoubleSide });
+  const canvasM = new THREE.MeshStandardMaterial({ map: tex(canvasC, 1), bumpMap: tex(canvasC, 1), bumpScale: 1.2, roughness: 0.95, side: THREE.DoubleSide, emissive: 0xfff2d8, emissiveMap: tex(canvasC, 1), emissiveIntensity: 0.22 }); // daylight glows softly through the canvas, so both sides look lit
   const g = new THREE.Group(); g.position.set(T.x, 0, T.z); g.rotation.y = -Math.PI/2; scene.add(g); // the door faces toward where you start
   const slope = Math.hypot(W/2, H), ang = Math.atan2(W/2, H);
   const sagGeo = () => { const pg = new THREE.PlaneGeometry(L, slope, 16, 10), pp = pg.attributes.position; for(let i=0;i<pp.count;i++){ const u = pp.getX(i)/L + 0.5, v = pp.getY(i)/slope + 0.5; pp.setZ(i, -0.07*Math.sin(Math.PI*u)*Math.sin(Math.PI*v)); } pg.computeVertexNormals(); return pg; }; // the canvas sags a little between the poles
@@ -3730,6 +3747,9 @@ const CAMP = { fire: { x: -2.7, z: -2.3 }, tent: { x: -4.9, z: -4.6 }, board: { 
     const r = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, len, 4), rope); r.position.copy(mid); r.quaternion.setFromUnitVectors(V3(0, 1, 0), top.clone().sub(bot).normalize()); g.add(r);
     const stake = deco(new THREE.CylinderGeometry(0.012, 0.004, 0.24, 6), MAT.iron, px, 0.06, pz, 0, g); stake.rotation.z = -Math.sign(px)*0.35; deco(new THREE.TorusGeometry(0.025, 0.006, 4, 10), MAT.iron, px - Math.sign(px)*0.03, 0.17, pz, 0, g); } // metal stakes with hooks
   boxes.push({ z0: T.z - L/2, z1: T.z + L/2, x0: T.x - W/2 - 0.05, x1: T.x - W/2 + 0.35, y0: 0, y1: 0.8 }, { z0: T.z - L/2, z1: T.z + L/2, x0: T.x + W/2 - 0.35, x1: T.x + W/2 + 0.05, y0: 0, y1: 0.8 }, { z0: T.z - L/2 - 0.05, z1: T.z - L/2 + 0.1, x0: T.x - W/2, x1: T.x + W/2, y0: 0, y1: 1.8 }); // sides and back, turned to match
+  { const glow = new THREE.PointLight(0xfff0d0, 0, 3.2, 1.6); glow.position.set(0, 1.3, 0); g.add(glow); // soft light inside, and the canvas fades so you can see yourself from outside
+    UPDATERS.push(() => { const inside = CAMP.inTent && CAMP.inTent(), see = inside && !fight.fp; glow.intensity += ((inside ? 0.9 : 0) - glow.intensity)*0.15;
+      const want = see ? 0.28 : 1; if(Math.abs(canvasM.opacity - want) > 0.005){ canvasM.opacity += (want - canvasM.opacity)*0.2; canvasM.transparent = canvasM.opacity < 0.99; canvasM.depthWrite = !canvasM.transparent; canvasM.needsUpdate = true; } }); }
   CAMP.inTent = () => Math.abs(P.pos.z - T.z) < L/2 && Math.abs(P.pos.x - T.x) < W/2 - 0.2 && P.pos.y < 1;
   AREAS.unshift({ name: 'Your Tent', inside: CAMP.inTent });
   clearGrass(island1, T.x - L/2, T.x + L/2, T.z - W/2, T.z + W/2);
@@ -5956,7 +5976,7 @@ function updatePlayer(dt){
 
   if(pooled && P.pos.y < 0.5){
     if(!P.swimming){ P.swimming = true; P.flipT = -1; sfx('splash'); burst(V3(P.pos.x, 0, P.pos.z), 0xbfe8ff, 16, { up: 1.1, spread: 1.6 }); F.swam = true; }
-    const ty = (wtr || WATERS[0]).y - 0.98 + Math.sin(performance.now()*0.003)*0.04;
+    const ty = (wtr || WATERS[0]).y - 0.98 - (P.speed > 0.6 ? 0.1 : 0.42) + Math.sin(performance.now()*0.003)*0.04; // lying low in the water to swim; treading water sits lower, water at the shoulders
     if(P.vel.y > 0){ P.pos.y += P.vel.y * dt; P.vel.y -= 20 * dt; if(P.pos.y < ty){ P.vel.y = 0; } }
     else { P.pos.y += (ty - P.pos.y) * (1 - Math.exp(-dt*5)); P.vel.y = 0; }
     P.grounded = false;
